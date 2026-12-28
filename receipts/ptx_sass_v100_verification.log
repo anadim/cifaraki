@@ -1,0 +1,103 @@
+================================================================================
+GPU & TOOLCHAIN INFO
+================================================================================
+name, memory.total [MiB], compute_cap, driver_version
+Tesla V100-SXM2-32GB, 32768 MiB, 7.0, 580.178.04
+ptxas: NVIDIA (R) Ptx optimizing assembler
+Copyright (c) 2005-2024 NVIDIA Corporation
+Built on Tue_Oct_29_23:47:06_PDT_2024
+Cuda compilation tools, release 12.6, V12.6.85
+Build cuda_12.6.r12.6/compiler.35059454_0
+cuobjdump: NVIDIA (R) fat binary listing tool
+Copyright (c) 2005-2024 NVIDIA Corporation
+Built on Thu_Sep_12_02:18:05_PDT_2024
+Cuda compilation tools, release 12.6, V12.6.77
+Build cuda_12.6.r12.6/compiler.34841621_0
+gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+================================================================================
+1. ASSEMBLE HAND-WRITTEN PTX -> NATIVE SM70 SASS CUBIN
+================================================================================
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function 'gap_fc_argmax' for 'sm_70'
+ptxas info    : Function properties for gap_fc_argmax
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 31 registers, used 1 barriers, 640 bytes smem, 404 bytes cmem[0]
+ptxas info    : Compiling entry function 'sparse_conv2d' for 'sm_70'
+ptxas info    : Function properties for sparse_conv2d
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 40 registers, used 0 barriers, 440 bytes cmem[0]
+ptxas info    : Compiling entry function 'prep_views' for 'sm_70'
+ptxas info    : Function properties for prep_views
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 21 registers, used 0 barriers, 372 bytes cmem[0]
+-rw-r--r-- 1 root root 13253 Dec 27 23:35 cifar44k.ptx
+-rw-r--r-- 1 root root 16416 Dec 27 23:36 cifar44k_sm70.cubin
+
+================================================================================
+2. BUILD ALL BINARIES (EXTERNAL + STANDALONE PTX ELF + STANDALONE SASS SM70 ELF)
+================================================================================
+--- Shared library dependencies (ldd) ---
+[cifar44k_ptx_linux_x86_64]
+	linux-vdso.so.1 (0x00007ffe654fb000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x00007f569d4e4000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f569d2bb000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007f569d5ea000)
+[cifar44k_sass_sm70_linux_x86_64]
+	linux-vdso.so.1 (0x00007ffdda3ce000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x000072cfae047000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000072cfade1e000)
+	/lib64/ld-linux-x86-64.so.2 (0x000072cfae14e000)
+
+================================================================================
+3. VERIFY EXTERNAL PTX MODULE ON V100
+================================================================================
+GPU: Tesla V100-SXM2-32GB | Module: PTX (13253 B) | Weights: 43239->54507 B (decode+upload 7.49 ms)
+Eval: N=10000 views=10 batch=500 | Acc: 9417/10000 = 94.17% | Wall: 1325.87 ms (7542.2 img/s) | GPU: 1325.87 ms (7542.2 img/s)
+GPU: Tesla V100-SXM2-32GB | Module: PTX (13253 B) | Weights: 43239->54507 B (decode+upload 7.81 ms)
+Eval: N=10000 views=1 batch=2000 | Acc: 9301/10000 = 93.01% | Wall: 137.82 ms (72556.7 img/s) | GPU: 137.82 ms (72560.2 img/s)
+GPU: Tesla V100-SXM2-32GB | Module: PTX (13253 B) | Weights: 43239->54507 B (decode+upload 7.48 ms)
+Eval: N=2000 views=10 batch=250 | Acc: 1748/2000 = 87.40% | Wall: 264.35 ms (7565.9 img/s) | GPU: 264.34 ms (7566.0 img/s)
+
+================================================================================
+4. VERIFY EXTERNAL SM70 SASS CUBIN ON V100
+================================================================================
+GPU: Tesla V100-SXM2-32GB | Module: SASS-CUBIN (16416 B) | Weights: 43239->54507 B (decode+upload 7.50 ms)
+Eval: N=10000 views=10 batch=500 | Acc: 9417/10000 = 94.17% | Wall: 1320.60 ms (7572.3 img/s) | GPU: 1320.60 ms (7572.3 img/s)
+GPU: Tesla V100-SXM2-32GB | Module: SASS-CUBIN (16416 B) | Weights: 43239->54507 B (decode+upload 7.51 ms)
+Eval: N=10000 views=1 batch=2000 | Acc: 9301/10000 = 93.01% | Wall: 138.09 ms (72418.8 img/s) | GPU: 138.08 ms (72421.9 img/s)
+GPU: Tesla V100-SXM2-32GB | Module: SASS-CUBIN (16416 B) | Weights: 43239->54507 B (decode+upload 7.52 ms)
+Eval: N=2000 views=10 batch=250 | Acc: 1748/2000 = 87.40% | Wall: 264.63 ms (7557.8 img/s) | GPU: 264.62 ms (7558.0 img/s)
+
+================================================================================
+5. VERIFY STANDALONE ELF (EMBEDDED PTX + EMBEDDED 43,239 B WEIGHTS)
+================================================================================
+GPU: Tesla V100-SXM2-32GB | Module: PTX (13253 B) | Weights: 43239->54507 B (decode+upload 8.27 ms)
+Eval: N=10000 views=10 batch=500 | Acc: 9417/10000 = 94.17% | Wall: 1320.37 ms (7573.6 img/s) | GPU: 1320.37 ms (7573.6 img/s)
+GPU: Tesla V100-SXM2-32GB | Module: PTX (13253 B) | Weights: 43239->54507 B (decode+upload 8.25 ms)
+Eval: N=10000 views=1 batch=2000 | Acc: 9301/10000 = 93.01% | Wall: 138.15 ms (72384.5 img/s) | GPU: 138.15 ms (72387.3 img/s)
+GPU: Tesla V100-SXM2-32GB | Module: PTX (13253 B) | Weights: 43239->54507 B (decode+upload 9.22 ms)
+Eval: N=2000 views=10 batch=250 | Acc: 1748/2000 = 87.40% | Wall: 264.95 ms (7548.6 img/s) | GPU: 264.94 ms (7548.8 img/s)
+
+================================================================================
+6. VERIFY STANDALONE ELF (EMBEDDED SM70 SASS CUBIN + EMBEDDED 43,239 B WEIGHTS)
+================================================================================
+GPU: Tesla V100-SXM2-32GB | Module: SASS-CUBIN (16416 B) | Weights: 43239->54507 B (decode+upload 8.29 ms)
+Eval: N=10000 views=10 batch=500 | Acc: 9417/10000 = 94.17% | Wall: 1322.82 ms (7559.6 img/s) | GPU: 1322.83 ms (7559.6 img/s)
+GPU: Tesla V100-SXM2-32GB | Module: SASS-CUBIN (16416 B) | Weights: 43239->54507 B (decode+upload 8.28 ms)
+Eval: N=10000 views=1 batch=2000 | Acc: 9301/10000 = 93.01% | Wall: 138.15 ms (72384.0 img/s) | GPU: 138.15 ms (72387.2 img/s)
+GPU: Tesla V100-SXM2-32GB | Module: SASS-CUBIN (16416 B) | Weights: 43239->54507 B (decode+upload 9.24 ms)
+Eval: N=2000 views=10 batch=250 | Acc: 1748/2000 = 87.40% | Wall: 265.37 ms (7536.5 img/s) | GPU: 265.37 ms (7536.7 img/s)
+
+================================================================================
+7. BIT-EXACT PREDICTION AGREEMENT ACROSS ALL 4 MODES
+================================================================================
+CIFAR-10 10v: ext_ptx == ext_sass (10,000/10,000 identical)
+CIFAR-10  1v: ext_ptx == ext_sass (10,000/10,000 identical)
+CIFAR-10.1 10v: ext_ptx == ext_sass (2,000/2,000 identical)
+CIFAR-10 10v: ext_ptx == emb_ptx (10,000/10,000 identical)
+CIFAR-10  1v: ext_ptx == emb_ptx (10,000/10,000 identical)
+CIFAR-10.1 10v: ext_ptx == emb_ptx (2,000/2,000 identical)
+CIFAR-10 10v: ext_ptx == emb_sass (10,000/10,000 identical)
+CIFAR-10  1v: ext_ptx == emb_sass (10,000/10,000 identical)
+CIFAR-10.1 10v: ext_ptx == emb_sass (2,000/2,000 identical)

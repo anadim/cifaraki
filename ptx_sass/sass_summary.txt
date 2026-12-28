@@ -1,0 +1,105 @@
+SM70 SASS SUMMARY (cuobjdump --dump-sass cifar44k_sm70.cubin)
+==============================================================
+Kernel: gap_fc_argmax    | 288 SASS instructions |  4608 bytes (.text) | top ops: FADD:65, LDG.E.SYS:64, LDG.E.CONSTANT.SYS:19, IADD3:16, MOV:10, IADD3.X:9, FSETP.GT.AND:9, SEL:9
+Kernel: sparse_conv2d    | 136 SASS instructions |  2176 bytes (.text) | top ops: IMAD.WIDE.U32:19, IADD3:14, IMAD:10, LDG.E.CONSTANT.SYS:9, IMAD.MOV.U32:7, MOV:7, ISETP.GE.U32.AND:7, NOP:6
+Kernel: prep_views       | 256 SASS instructions |  4096 bytes (.text) | top ops: FFMA:39, IMAD.MOV.U32:24, BRA:23, LOP3.LUT:19, IADD3:13, MOV:12, BMOV.32.CLEAR:8, BSSY:8
+TOTAL : all 3 kernels    | 680 SASS instructions | 10880 bytes (.text code) | 16,416 bytes full cubin
+
+PTXAS RESOURCE USAGE (sm_70, -O3, ptxas 12.6.85):
+  prep_views    : 21 regs/thread, 0 barriers,   0 B smem, 372 B cmem[0], 0 B stack/spill
+  sparse_conv2d : 40 regs/thread, 0 barriers,   0 B smem, 440 B cmem[0], 0 B stack/spill
+  gap_fc_argmax : 31 regs/thread, 1 barrier,  640 B smem, 404 B cmem[0], 0 B stack/spill
+
+SASS EXCERPT (sparse_conv2d inner FMA loop):
+--------------------------------------------
+		Function : sparse_conv2d
+	.headerflags	@"EF_CUDA_TEXMODE_UNIFIED EF_CUDA_64BIT_ADDRESS EF_CUDA_SM70 EF_CUDA_VIRTUAL_SM(EF_CUDA_SM70)"
+        /*0000*/                   IMAD.MOV.U32 R1, RZ, RZ, c[0x0][0x28] ;                  /* 0x00000a00ff017624 */
+                                                                                            /* 0x000fe400078e00ff */
+        /*0010*/              @!PT SHFL.IDX PT, RZ, RZ, RZ, RZ ;                            /* 0x000000fffffff389 */
+                                                                                            /* 0x000fe200000e00ff */
+        /*0020*/                   S2R R0, SR_CTAID.X ;                                     /* 0x0000000000007919 */
+                                                                                            /* 0x000e220000002500 */
+        /*0030*/                   IMAD.MOV.U32 R28, RZ, RZ, 0x4 ;                          /* 0x00000004ff1c7424 */
+                                                                                            /* 0x000fc800078e00ff */
+        /*0040*/                   IMAD.WIDE.U32 R6, R0, R28, c[0x0][0x178] ;               /* 0x00005e0000067625 */
+                                                                                            /* 0x001fc800078e001c */
+        /*0050*/                   IMAD.WIDE.U32 R4, R0, R28, c[0x0][0x190] ;               /* 0x0000640000047625 */
+                                                                                            /* 0x000fc800078e001c */
+        /*0060*/                   LDG.E.CONSTANT.SYS R3, [R6] ;                            /* 0x0000000006037381 */
+                                                                                            /* 0x0000a800001e6900 */
+        /*0070*/                   LDG.E.CONSTANT.SYS R2, [R6+0x4] ;                        /* 0x0000040006027381 */
+                                                                                            /* 0x0000a800001e6900 */
+        /*0080*/                   LDG.E.CONSTANT.SYS R35, [R4] ;                           /* 0x0000000004237381 */
+                                                                                            /* 0x0002e200001e6900 */
+        /*0090*/                   FLO.U32 R9, c[0x0][0x1a8] ;                              /* 0x00006a0000097b00 */
+                                                                                            /* 0x000f2200000e0000 */
+        /*00a0*/                   IMAD.MOV.U32 R11, RZ, RZ, c[0x0][0x198] ;                /* 0x00006600ff0b7624 */
+                                                                                            /* 0x000fe200078e00ff */
+        /*00b0*/                   MOV R12, c[0x0][0x1a8] ;                                 /* 0x00006a00000c7a02 */
+                                                                                            /* 0x000fe20000000f00 */
+        /*00c0*/                   S2R R20, SR_CTAID.Y ;                                    /* 0x0000000000147919 */
+                                                                                            /* 0x000f620000002600 */
+        /*00d0*/                   IMAD.MOV.U32 R10, RZ, RZ, c[0x0][0x1a4] ;                /* 0x00006900ff0a7624 */
+                                                                                            /* 0x000fe200078e00ff */
+        /*00e0*/                   MOV R14, c[0x0][0x1ac] ;                                 /* 0x00006b00000e7a02 */
+                                                                                            /* 0x000fc40000000f00 */
+        /*00f0*/                   S2R R21, SR_TID.X ;                                      /* 0x0000000000157919 */
+                                                                                            /* 0x000f620000002100 */
+        /*0100*/                   IADD3 R7, R12, -0x1, RZ ;                                /* 0xffffffff0c077810 */
+                                                                                            /* 0x001fe20007ffe0ff */
+        /*0110*/                   IMAD R4, R10, c[0x0][0x1a4], RZ ;                        /* 0x000069000a047a24 */
+                                                                                            /* 0x002fe400078e02ff */
+        /*0120*/                   S2R R8, SR_CTAID.Z ;                                     /* 0x0000000000087919 */
+                                                                                            /* 0x000e240000002700 */
+        /*0130*/                   IMAD R10, R4, c[0x0][0x19c], RZ ;                        /* 0x00006700040a7a24 */
+                                                                                            /* 0x000fc800078e02ff */
+        /*0140*/                   IMAD.SHL.U32 R23, R10, 0x4, RZ ;                         /* 0x000000040a177824 */
+                                                                                            /* 0x000fe400078e00ff */
+        /*0150*/                   IMAD R20, R20, c[0x0][0x0], R21 ;                        /* 0x0000000014147a24 */
+                                                                                            /* 0x020fe400078e0215 */
+        /*0160*/                   IMAD.SHL.U32 R5, R8, 0x4, RZ ;                           /* 0x0000000408057824 */
+                                                                                            /* 0x001fc600078e00ff */
+        /*0170*/                   SHF.R.U32.HI R6, RZ, R9, R20 ;                           /* 0x00000009ff067219 */
+                                                                                            /* 0x010fe40000011614 */
+        /*0180*/                   IADD3 R8, R11, -0x1, RZ ;                                /* 0xffffffff0b087810 */
+                                                                                            /* 0x000fe40007ffe0ff */
+        /*0190*/                   IADD3 R9, R5.reuse, 0x1, RZ ;                            /* 0x0000000105097810 */
+                                                                                            /* 0x040fe20007ffe0ff */
+        /*01a0*/                   IMAD R6, R6, R14, -c[0x0][0x1b0] ;                       /* 0x80006c0006067624 */
+                                                                                            /* 0x000fe200078e020e */
+        /*01b0*/                   IADD3 R11, R5.reuse, 0x2, RZ ;                           /* 0x00000002050b7810 */
+                                                                                            /* 0x040fe40007ffe0ff */
+        /*01c0*/                   ISETP.LT.U32.AND P0, PT, R8, R9, PT ;                    /* 0x000000090800720c */
+                                                                                            /* 0x000fe40003f01070 */
+        /*01d0*/                   IADD3 R13, R5, 0x3, RZ ;                                 /* 0x00000003050d7810 */
+                                                                                            /* 0x000fc40007ffe0ff */
+        /*01e0*/                   SEL R18, R8, R9, P0 ;                                    /* 0x0000000908127207 */
+                                                                                            /* 0x000fe40000000000 */
+        /*01f0*/                   LOP3.LUT R7, R20, R7, RZ, 0xc0, !PT ;                    /* 0x0000000714077212 */
+                                                                                            /* 0x000fe400078ec0ff */
+        /*0200*/                   ISETP.LT.U32.AND P1, PT, R8, R11, PT ;                   /* 0x0000000b0800720c */
+                                                                                            /* 0x000fe20003f21070 */
+        /*0210*/                   IMAD.WIDE.U32 R18, R18, R23, c[0x0][0x160] ;             /* 0x0000580012127625 */
+                                                                                            /* 0x000fe200078e0017 */
+        /*0220*/                   ISETP.LT.U32.AND P2, PT, R8.reuse, R13, PT ;             /* 0x0000000d0800720c */
+                                                                                            /* 0x040fe40003f41070 */
+        /*0230*/                   SEL R16, R8.reuse, R11, P1 ;                             /* 0x0000000b08107207 */
+                                                                                            /* 0x040fe20000800000 */
+        /*0240*/                   IMAD R7, R7, R14, -c[0x0][0x1b0] ;                       /* 0x80006c0007077624 */
+                                                                                            /* 0x000fe200078e020e */
+        /*0250*/                   SEL R14, R8, R13, P2 ;                                   /* 0x0000000d080e7207 */
+                                                                                            /* 0x000fe20001000000 */
+        /*0260*/                   IMAD R8, R12, c[0x0][0x1a8], RZ ;                        /* 0x00006a000c087a24 */
+                                                                                            /* 0x000fc400078e02ff */
+        /*0270*/                   IMAD.WIDE.U32 R16, R16, R23, c[0x0][0x160] ;             /* 0x0000580010107625 */
+                                                                                            /* 0x000fc800078e0017 */
+        /*0280*/                   IMAD.WIDE.U32 R14, R14, R23, c[0x0][0x160] ;             /* 0x000058000e0e7625 */
+                                                                                            /* 0x000fe200078e0017 */
+        /*0290*/                   ISETP.GE.U32.AND P0, PT, R3, R2, PT ;                    /* 0x000000020300720c */
+                                                                                            /* 0x004fe40003f06070 */
+        /*02a0*/                   MOV R13, R35.reuse ;                                     /* 0x00000023000d7202 */
+                                                                                            /* 0x088fe20000000f00 */
+        /*02b0*/                   IMAD.MOV.U32 R9, RZ, RZ, R35 ;                           /* 0x000000ffff097224 */
+                                                                                            /* 0x000fe200078e0023 */
+... (187 more lines in sparse_conv2d)

@@ -1,0 +1,75 @@
+{
+  "verified_utc": "2026-12-28T15:57:21Z",
+  "hardware": {
+    "gpu": "NVIDIA A100-SXM4-40GB (CUDA 12.6, PyTorch 2.8.0+cu126)",
+    "cpu": "AMD EPYC 7V12 (GCC 11.4.0, -std=c99 -O3, no fast-math)"
+  },
+  "datasets": {
+    "cifar10_test_batch": {
+      "n": 10000,
+      "bytes": 31035526,
+      "md5": "40351d587109b95175f43aff81a1287e",
+      "sha256": "f53d8d457504f7cff4ea9e021afcf0e0ad8e24a91f3fc42091b8adef61157831"
+    },
+    "cifar10_1_v6": {
+      "n": 2000,
+      "data_sha256": "2997188e5816f5bd545dc77771b6227828c28146049fcecf3fa10775474cacc6",
+      "labels_sha256": "ae40beda001693674edc94d925ee8268cfe68905f8f9aff800c8dcdfcd6c9448"
+    }
+  },
+  "artifacts": [
+    {
+      "file": "artifacts/cifar10_tiniest_34537.tar.gz",
+      "role": "Primary pure-CIFAR-10 champion (Python + PyTorch)",
+      "archive_bytes": 34537,
+      "sha256": "d617b1a0758ed3608bafec67260dd0cd7bbc95766c2c5a8da69b9386e912f8d5",
+      "weights_blob_bytes": 32870,
+      "params": 97530,
+      "effective_bits_per_param_total": 2.833,
+      "training_data": "45,000 CIFAR-10 train images only (stratified seed 20261227); zero ImageNet; zero prior test queries",
+      "views_shipped": 10,
+      "cifar10_test_10view": {"correct": 9435, "total": 10000, "accuracy": 0.9435, "preds_sha256": "0828cc451040227aa21d85bafdc93f8eddef8bf3482e145e6e94dbc5a97642e4"},
+      "cifar10_test_1view": {"correct": 9387, "total": 10000, "accuracy": 0.9387, "preds_sha256": "f12201095ce52aca6777f8ad59abfac997a8430d1957d25c4464b0bfc8751201"},
+      "cifar10_1_v6_10view": {"correct": 1752, "total": 2000, "accuracy": 0.8760, "preds_sha256": "b7dc9d3b196256b811cdf16832590e03cd6f3984d1d426eae14d527e3d6f1dbc"},
+      "fp16_vs_fp32_disagreements_10k": 0
+    },
+    {
+      "file": "artifacts/cifar10_tiniest_c99_min_35341.tar.gz",
+      "role": "Compact zero-dependency pure C99 port of 34,537 B champion",
+      "archive_bytes": 35341,
+      "sha256": "2c87bc269370ac4f73a14b5804249bb675f392934a504ac23f03b292851be4ef",
+      "runtime_dependencies": "C99 libc + libm only (zero Python, PyTorch, NumPy, or external compression libraries)",
+      "cifar10_test_1view_agreement_with_pytorch": "10000/10000 (9387/10000 = 93.87%)"
+    },
+    {
+      "file": "artifacts/cifar10_tiniest_c99_38348.tar.gz",
+      "role": "Readable zero-dependency pure C99 port of 34,537 B champion",
+      "archive_bytes": 38348,
+      "sha256": "d52af46e6c93f074cea5d5cf6dfe5c0e91961075cf98d3a46db1154eda5be080",
+      "runtime_dependencies": "C99 libc + libm only (optional -DUSE_PTHREADS -pthread)",
+      "max_logit_diff_vs_pytorch_fp32": 1.33514404296875e-05,
+      "static_elf_rss_kib": 924,
+      "cifar10_test_10view": {"correct": 9435, "total": 10000, "accuracy": 0.9435},
+      "cifar10_test_1view": {"correct": 9387, "total": 10000, "accuracy": 0.9387},
+      "cifar10_1_v6_10view": {"correct": 1752, "total": 2000, "accuracy": 0.8760}
+    },
+    {
+      "file": "artifacts/cifar10_w40_sparse_43201.tar.gz",
+      "role": "Losslessly recoded 98.06%-sparse 4-bit W40 MiniResNet (June-Aug pure-CIFAR-10 lineage)",
+      "archive_bytes": 43201,
+      "sha256": "50685623045e20d5a1ef3bb9dda1d1a694d834a2ad59e729ac3f04e138f4e428",
+      "views_shipped": 10,
+      "cifar10_test_10view": {"correct": 9417, "total": 10000, "accuracy": 0.9417},
+      "cifar10_1_v6_10view": {"correct": 1748, "total": 2000, "accuracy": 0.8740}
+    },
+    {
+      "file": "artifacts/cifar10_resnet9_imnet_teacher_41719.tar.gz",
+      "role": "Losslessly recoded Claude Code July ResNet-9 (ImageNet-pretrained ResNet-34 teacher at train time)",
+      "archive_bytes": 41719,
+      "sha256": "bfe8cfb57bedd2e503de3d28988bfc102c4abdb5257d96bcef92f8affb79b205",
+      "views_shipped": 18,
+      "cifar10_test_18view": {"correct": 9401, "total": 10000, "accuracy": 0.9401},
+      "cifar10_1_v6_18view": {"correct": 1742, "total": 2000, "accuracy": 0.8710}
+    }
+  ]
+}

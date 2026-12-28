@@ -1,0 +1,244 @@
+Tiniest-34k | deployment and verification | anadim-eval-a100
+
+RESULT
+  Primary C99, 11 POSIX threads, all images, FP32, no fast-math:
+  CIFAR-10 test, 10 views: 9,435 / 10,000 = 94.35%
+  CIFAR-10 test,  1 view:  9,387 / 10,000 = 93.87%
+  CIFAR-10.1 v6, 10 views: 1,752 /  2,000 = 87.60%
+
+  The requested 9,389 (93.89%) single-view claim did NOT reproduce. The
+  comparison against that target failed by two. This is not a two-image
+  mismatch between C and the model: all 10,000 C center-view predictions
+  agree with archived CPU FP32, CUDA FP32 and native CUDA FP16. The native
+  unmodified Solver.predict_batch was rerun in batches of 500, ten views
+  then one, and produced the same 9,387. A second C run on the converted
+  official labeled .bin also returned 9,387. No label correction was made.
+
+  Maximum absolute differences against archived CPU PyTorch FP32, first
+  100 official images, all 10 scores: 1.33514404296875e-5 (ten-view
+  weighted sums), 5.245208740234375e-6 (one-view weighted), and
+  3.0994415283203125e-6 (raw network, all 1,000 crops). All below 1e-4.
+  The 97,530 decoded FP32 parameters are byte-identical to PyTorch.
+
+FILES | bytes, SHA-256, filename
+   15620  3fb40e61dfa9d46d11887af0aaa2be3ce6a9993018c6d9ce3c2406775f4e2b5c  cifar34k.c
+   38348  d52af46e6c93f074cea5d5cf6dfe5c0e91961075cf98d3a46db1154eda5be080  cifar34k_c99.tar.gz
+    8335  f8123e6a4e09dee9edf85c6e5c1304c79e0e78df5d8483d5b11281d7e6983586  cifar34k_full_min.c
+   36888  49e276a5378efe17b4099c6e4fe1adad490e592a4e551bc4d0e7793d73cde001  cifar34k_full_min.tar.gz
+   83344  374a5f21f73f217016e3d47506baedb3afe13e66bc94cb8b5f56e5095fc4ffe3  cifar34k_linux_x86_64
+   59601  10bb5d96fb536556c8cc7f0cce5c55ea42047c9909519dd72613a082a77ec28c  cifar34k_linux_x86_64.gz
+    3411  3815906abaa2d19112384d23dda6a03f4255af3cda2e52af95665ae9c10bc8eb  cifar34k_min.c
+   35341  2c87bc269370ac4f73a14b5804249bb675f392934a504ac23f03b292851be4ef  cifar34k_min.tar.gz
+    6204  f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af  musl-COPYRIGHT
+   32870  60cafedc47e23552f289879ee8b1980a6372dac7e79198df920b934e39139de9  solver
+
+USAGE
+  Use the flat files here or extract an archive in a fresh directory and
+  cd into its solver/ directory. The external-weight program reads ./solver.
+
+  cc -O3 cifar34k.c -lm -o cifar34k
+  ./cifar34k test_batch
+  ./cifar34k --1view test_batch
+  ./cifar34k --10view cifar10.1_v6_data.npy cifar10.1_v6_labels.npy
+  ./cifar34k --logits image.rgb
+  cc -O3 -DUSE_PTHREADS -pthread cifar34k.c -lm -o score
+  ./score -j 11 test_batch
+  ./cifar34k_linux_x86_64 --1view image.rgb
+
+  Labeled input prints accuracy. Unlabeled input prints one class per
+  image. --logits emits ten decimal FP32 scores per line. The reference
+  weights the first two views by 2; even --1view scores therefore include
+  the center weight of 2. Divide --1view scores by 2 for raw logits.
+  Ten views are the center and four +/-1 diagonal shifts (reflection
+  across the edge pixel), each followed by its horizontal flip.
+
+  Full inputs: exact official Python test_batch (recognized byte layout,
+  not an executable pickle interpreter), binary [label,3072 CHW bytes]
+  records, raw uint8 NHWC RGB, or NumPy v1 uint8 NHWC in C order. Labels
+  can be separate raw bytes, u1 or little-endian i4 NumPy v1. --raw forces
+  headerless RGB instead of autodetection. -j is for labeled scoring only.
+  Readable source: cifar34k.c. Full CLI minification: cifar34k_full_min.c.
+  The smaller cifar34k_min.c uses a separate scalar kernel and accepts
+  official test_batch, labeled .bin and raw RGB with --1view / --10view.
+  It omits NPY, --logits, -j, embedding and --raw. Both compact variants
+  were compiled and checked independently; full labeled dataset scores
+  above are for the readable implementation, not the minified versions.
+
+BUILD AND PORTABILITY
+  All compiles, links, compression, inference and benchmarks ran on
+  anadim-eval-a100. No compilation or inference ran on the Mac. The macOS
+  checks are remote Clang cross-links, not native Apple cc invocations.
+  GCC 11.4.0 and Clang 18.1.6: -std=c99 -Wall -Wextra -Wpedantic -Werror.
+  A separate plain cc -O3 cifar34k.c -lm -o simple also passed. Primary
+  archives include exactly the named .c file and solver, mode 0644,
+  inside solver/ mode 0755. Each was independently extracted, compared,
+  compiled, and rebuilt byte-identically with GNU tar and gzip:
+  tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner -cf - solver | gzip -9 -n
+
+  The Linux executable embeds the original 32,870 bytes once and runs
+  without a solver file. GCC -Os -s -DEMBEDDED, generic x86-64, static
+  musl CRT and libc (from Zig 0.13.0), GCC link with -static -no-pie
+  -nostdlib -Wl,--gc-sections,--build-id=none and -lgcc. No dynamic section
+  or interpreter (readelf); gzip -9 -n roundtrip cmp passed. musl-COPYRIGHT
+  applies to the linked runtime. To build locally with your own C library:
+    xxd -i <solver >solver.inc
+    gcc -std=c99 -Os -s -static -DEMBEDDED cifar34k.c -lm -o embedded
+  Size depends on libc. The system dynamically linked GCC -Os -s build
+  measured 51,336 B (41,002 gzip); it is NOT the delivered static file.
+
+  ASan + UBSan: clean one- and ten-view inference; truncated, oversized
+  and changed rANS payloads, short RGB, empty data, invalid class, wrong
+  label count and truncated NPY test cases were rejected.
+
+clang version 18.1.6 (https://github.com/ziglang/zig-bootstrap 98bc6bf4fc4009888d33941daf6b600d20a42a56)
+Target: x86_64-unknown-linux-musl
+Thread model: posix
+mac-aarch64-macos: Mach-O 64-bit arm64 executable, flags:<NOUNDEFS|DYLDLINK|TWOLEVEL|NO_REEXPORTED_DYLIBS|PIE>
+mac-x86_64-macos: Mach-O 64-bit x86_64 executable, flags:<NOUNDEFS|DYLDLINK|TWOLEVEL|NO_REEXPORTED_DYLIBS|PIE>
+arm-linux-musleabihf.o: ELF 32-bit LSB relocatable, ARM, EABI5 version 1 (SYSV), with debug_info, not stripped
+aarch64-linux-musl.o: ELF 64-bit LSB relocatable, ARM aarch64, version 1 (SYSV), with debug_info, not stripped
+x86_64-windows-gnu.o: Intel amd64 COFF object file, not stripped, 9 sections, symbol offset=0xa2ca, 57 symbols, 1st section name ".text"
+
+COMPUTE AND MEMORY | readable implementation
+  Padded dense convolution and linear MACs per view:
+      stem 1,327,104; 3 x stage-48 blocks 25,178,112;
+      grouped stride-2 983,040; 3 x stage-80 blocks 16,389,120;
+      classifier 800. Total 43,878,176 / view, 438,781,760 / ten views.
+  For width d and side h, a block costs h*h*(107*d/4 + 3*d*d).
+  These numbers exclude bias, normalization, nonlinearities, pooling,
+  residual and view aggregation. The plane kernel skips out-of-bounds
+  and zero spatial taps; with these weights the executed spatial +
+  pointwise + linear counts are 4,759,359 + 35,979,264 + 800 MACs/view.
+
+  Bare-metal FP32 tensor storage (4-byte float), exact bytes:
+    390,120 decoded weights, shared (97,530 floats)
+    393,216 two 48*32*32 maps, including reused 16-position tile scratch
+      3,072 input RGB; 40 scores
+    396,328 per worker including input, maps and outputs
+    786,448 single-worker total = 768.015625 KiB
+  Compressed blob: 32,870 bytes ROM when embedded. Decoder freed before
+  inference: on the 64-bit build, decoder+weights=491,072 B, or 523,942 B
+  with external packed buffer. Counts exclude allocator metadata, stack,
+  C runtime/IO, executable code, read-only constants and thread machinery.
+  A hardware-independent exact total including those is not meaningful.
+  The compact scalar variant uses different memory; these figures do not
+  apply to it.
+
+LATENCY AND RSS | AMD EPYC 7V12, not Xeon; 96 visible CPUs, 10.78 CPU quota
+  Warm portable one-image medians: 25.692204 ms / 255.574850 ms (1 / 10).
+  CLI values below include process startup and model decode. Polling Linux
+  /proc/PID/status VmHWM every 1 ms observed max 924 KiB for static ELF.
+  The live 11-thread full-test process showed VmHWM 7,020 KiB; a 100-image
+  batch repeat showed 6,964 KiB. Raw wait4 ru_maxrss below underreported
+  the batch working set on this host; use /proc VmHWM for resident memory.
+  Full runs shared CPU quota with other verification tasks.
+
+Warm single-image C99, pinned CPU 3, first test image, weights and input loaded.
+GCC 11.4.0 -O3 -std=c99:
+float=4 weights=390120 maps=393216 input=3072 scores=40 work=396328 inference=786448
+decoder=100952 embedded_load=491072 external_load=523942
+warm views=1 3 warmups, 31 trials: median=25.692204ms p95=26.246733ms median_CPU=25.690628ms
+warm views=10 3 warmups, 31 trials: median=255.574850ms p95=256.873398ms median_CPU=255.520518ms
+VmHWM:	    3208 kB
+VmRSS:	    3208 kB
+GCC 11.4.0 -O3 -march=native -fno-math-errno -std=c99:
+float=4 weights=390120 maps=393216 input=3072 scores=40 work=396328 inference=786448
+decoder=100952 embedded_load=491072 external_load=523942
+warm views=1 3 warmups, 31 trials: median=35.980858ms p95=36.355860ms median_CPU=35.979435ms
+warm views=10 3 warmups, 31 trials: median=361.075119ms p95=364.879399ms median_CPU=361.069842ms
+VmHWM:	    3312 kB
+VmRSS:	    3312 kB
+3a329f0a3d409cc16e991dd1cab3f8e7654eead5822c5880b963a06e69948766  decoded.weights
+3a329f0a3d409cc16e991dd1cab3f8e7654eead5822c5880b963a06e69948766  ../../reference.weights
+simple views 1 trials 7 wall incl process startup median_ms 31.9159 VmHWM max KiB 3112 samples [2992, 3000, 2924, 2912, 3076, 2988, 3112]
+simple views 10 trials 7 wall incl process startup median_ms 270.0915 VmHWM max KiB 3044 samples [2932, 3044, 3000, 2912, 2988, 2904, 2988]
+delivery/cifar34k_linux_x86_64 views 1 trials 7 wall incl process startup median_ms 33.1872 VmHWM max KiB 924 samples [924, 920, 920, 920, 920, 924, 924]
+delivery/cifar34k_linux_x86_64 views 10 trials 7 wall incl process startup median_ms 292.9606 VmHWM max KiB 924 samples [920, 920, 924, 920, 920, 920, 924]
+prepared/batch views 10 trials 1 wall incl process startup median_ms 3843.6008 VmHWM max KiB 6964 samples [6964]
+
+INPUTS | bytes, SHA-256, filename
+   34537  d617b1a0758ed3608bafec67260dd0cd7bbc95766c2c5a8da69b9386e912f8d5  01_wave3_35k_sub35.tar.gz
+    3046  08cfa40999c05d3485ce60cf90392291075ce0753cb20744abe9ef8d1c4d8e81  solver.py
+31035526  f53d8d457504f7cff4ea9e021afcf0e0ad8e24a91f3fc42091b8adef61157831  test_batch
+ 6144128  2997188e5816f5bd545dc77771b6227828c28146049fcecf3fa10775474cacc6  cifar10.1_v6_data.npy
+    8128  ae40beda001693674edc94d925ee8268cfe68905f8f9aff800c8dcdfcd6c9448  cifar10.1_v6_labels.npy
+  The local source wave3_35k_polish/sub35/solver.tar.gz had the same
+  SHA-256 as the staged 01_wave3_35k_sub35.tar.gz. The extracted archived
+  solver.py was read in full (77 lines, 3,046 bytes).
+
+FULL C RUN | measured receipts
+Mon Dec 28 15:48:31 UTC 2026
+Linux x86_64
+CPU(s):                                  96
+Model name:                              AMD EPYC 7V12 64-Core Processor
+1078000 100000
+gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+3fb40e61dfa9d46d11887af0aaa2be3ce6a9993018c6d9ce3c2406775f4e2b5c  cifar34k.c
+60cafedc47e23552f289879ee8b1980a6372dac7e79198df920b934e39139de9  solver
+a908cc482d1003e396c82eea67e926dc3b3490f2b02d713e173b811f27884ac2  ../batch
+f53d8d457504f7cff4ea9e021afcf0e0ad8e24a91f3fc42091b8adef61157831  /tmp/eval_run/test_batch
+2997188e5816f5bd545dc77771b6227828c28146049fcecf3fa10775474cacc6  /tmp/eval_run/cifar10.1_v6_data.npy
+ae40beda001693674edc94d925ee8268cfe68905f8f9aff800c8dcdfcd6c9448  /tmp/eval_run/cifar10.1_v6_labels.npy
+gcc -O3 -march=native -fno-math-errno -std=c99 -Wall -Wextra -Wpedantic -Werror -DUSE_PTHREADS -pthread cifar34k.c -lm -o ../batch
+../batch -j 11 --1view /tmp/eval_run/test_batch
+9387/10000 (93.87%)
+wall=34.543255s user=370.613411s sys=0.132818s peak_RSS_KiB=2304
+../batch -j 11 /tmp/eval_run/cifar10.1_v6_data.npy /tmp/eval_run/cifar10.1_v6_labels.npy
+1752/2000 (87.60%)
+wall=68.035257s user=724.321003s sys=0.181747s peak_RSS_KiB=2304
+../batch -j 11 --10view /tmp/eval_run/test_batch
+9435/10000 (94.35%)
+wall=427.223474s user=3663.981756s sys=1.283061s peak_RSS_KiB=2304
+Mon Dec 28 15:57:21 UTC 2026
+  Independent 1-view replay: GCC -Ofast -march=native, official .bin
+9387/10000 (93.87%)
+wall=80.315765s user=208.453282s sys=0.139593s peak_RSS_KiB=2304
+
+REFERENCE | counts and SHA-256 of class bytes in test order
+test1    9387/10000 (93.87%)    f12201095ce52aca6777f8ad59abfac997a8430d1957d25c4464b0bfc8751201
+test10   9435/10000 (94.35%)    0828cc451040227aa21d85bafdc93f8eddef8bf3482e145e6e94dbc5a97642e4
+v6       1752/2000 (87.60%)     b7dc9d3b196256b811cdf16832590e03cd6f3984d1d426eae14d527e3d6f1dbc
+Unmodified archived Solver.predict_batch, device cuda torch.float16
+10 views 9435 10000 label byte SHA256 0828cc451040227aa21d85bafdc93f8eddef8bf3482e145e6e94dbc5a97642e4
+1 views 9387 10000 label byte SHA256 f12201095ce52aca6777f8ad59abfac997a8430d1957d25c4464b0bfc8751201
+PyTorch 2.8.0+cu126 native: cpu torch.float32 threads 2
+cpu32.test1 9387/10000; top-2 gap min=0.0025110245, exact ties=0
+PyTorch 2.8.0+cu126 native: cuda torch.float16 threads 1
+NVIDIA A100-SXM4-40GB
+cuda16.test1 9387/10000; top-2 gap min=0.01171875, exact ties=0
+cuda16.test10 9435/10000; top-2 gap min=0.089477539, exact ties=0
+cuda16.v6 1752/2000; top-2 gap min=0.083007812, exact ties=0
+cuda32.test1 9387/10000; top-2 gap min=0.0025110245, exact ties=0
+test1 half/float differing index, half, float, truth: []
+cuda32.test10 9435/10000; top-2 gap min=0.035461426, exact ties=0
+test10 half/float differing index, half, float, truth: []
+cuda32.v6 1752/2000; top-2 gap min=0.046382904, exact ties=0
+v6 half/float differing index, half, float, truth: []
+C 1-view full: (10000, 10) hits 9387
+cuda16 hits 9387 prediction agreement 10000 max |difference| 0.048185587
+cuda32 hits 9387 prediction agreement 10000 max |difference| 8.821487e-06
+cpu32 hits 9387 prediction agreement 10000 max |difference| 8.106232e-06
+C predicted class bytes SHA256 f12201095ce52aca6777f8ad59abfac997a8430d1957d25c4464b0bfc8751201
+
+LOGITS | CPU original model._net, FP32, first 100 test images
+PyTorch 2.8.0+cu126, device=cpu, dtype=torch.float32, tensors=88
+97530 parameters SHA256=3a329f0a3d409cc16e991dd1cab3f8e7654eead5822c5880b963a06e69948766
+Dense conv + linear MACs per view 43878176, ten views 438781760
+Per-view raw logits min/max -1.7549736499786377 5.319740295410156
+1 views: weighted logits range -2.963925838470459 10.195191383361816, hits 91/100
+10 views: weighted logits range -17.76105308532715 60.42893981933594, hits 91/100
+prepared/batch  1 shape (100, 10) max_abs_diff 5.245208740234375e-06 mean_abs_diff 3.34933389467551e-07 agreement 100 sha256(C-fp32) 670d87346e5bf55008574975eb5efe16355fa58c6d456dbdb08014ef6b0cf1cb
+prepared/batch  10 shape (100, 10) max_abs_diff 1.33514404296875e-05 mean_abs_diff 9.642243412599782e-07 agreement 100 sha256(C-fp32) 0bacf7d5adbc0093fff7c0fa1126afb4624d62f88dc55ce4a2dd10908cf0f811
+simple  1 shape (100, 10) max_abs_diff 5.245208740234375e-06 mean_abs_diff 3.34933389467551e-07 agreement 100 sha256(C-fp32) 670d87346e5bf55008574975eb5efe16355fa58c6d456dbdb08014ef6b0cf1cb
+simple  10 shape (100, 10) max_abs_diff 1.33514404296875e-05 mean_abs_diff 9.642243412599782e-07 agreement 100 sha256(C-fp32) 0bacf7d5adbc0093fff7c0fa1126afb4624d62f88dc55ce4a2dd10908cf0f811
+delivery/cifar34k_linux_x86_64  1 shape (100, 10) max_abs_diff 3.814697265625e-06 mean_abs_diff 3.245547475216881e-07 agreement 100 sha256(C-fp32) c79e87c92d0063495c8e7546ea8b4418b9f93a707d27e646c034f4a4b7318988
+delivery/cifar34k_linux_x86_64  10 shape (100, 10) max_abs_diff 1.1444091796875e-05 mean_abs_diff 9.703487648948794e-07 agreement 100 sha256(C-fp32) c8e4ed09f4d8fd3e2a8fc699e1c87cb8c2a43b2d7dcb4c8f06ee16d3d5b80762
+prepared/batch raw network / all 1,000 crops 1 shape (1000, 10) max_abs_diff 3.0994415283203125e-06 mean_abs_diff 1.5918053009045252e-07 agreement 1000 sha256(C-fp32) 2fc92a2fea5b3e1a8ed63532afd38583e44322f5e6f7d33c35b6ce77aadb23a6
+
+MINIFIED SOURCES AND EMBEDDED RELEASE
+cifar34k_min 1 views: 100 / 100 class agreement with FP32
+cifar34k_min 10 views: 100 / 100 class agreement with FP32
+cifar34k_full_min 1 views: 100 / 100 class agreement with FP32
+cifar34k_full_min 10 views: 100 / 100 class agreement with FP32
+proof/cifar34k_min/app 1-view 10000 CPU agreement 10000 hits 9387 SHA256 of label bytes f12201095ce52aca6777f8ad59abfac997a8430d1957d25c4464b0bfc8751201
+delivery/cifar34k_linux_x86_64 1-view 10000 CPU agreement 10000 hits 9387 SHA256 of label bytes f12201095ce52aca6777f8ad59abfac997a8430d1957d25c4464b0bfc8751201

@@ -1,0 +1,444 @@
+// Hand-written PTX (ISA 7.0, target sm_70 / NVIDIA V100) for final_44684
+// Complete W40 MiniResNet + reflect-pad 2px + 10-view TTA + sparse Conv2D + GAP + FC + argmax
+// Zero cuDNN, zero cuBLAS, zero PyTorch, zero Python.
+
+.version 7.0
+.target sm_70
+.address_size 64
+
+// -----------------------------------------------------------------------------
+// Kernel 1: prep_views
+// Converts uint8 NHWC (B, 32, 32, 3) -> float32 NCHW (B * nviews, 3, 32, 32)
+// Applies exact CIFAR-10 normalization, 2px reflect padding, and 10-view shifts/hflips.
+// Grid: (B, nviews, 4), Block: (256, 1, 1)
+// -----------------------------------------------------------------------------
+.visible .entry prep_views(
+    .param .u64 p_in,
+    .param .u64 p_out,
+    .param .u32 p_nviews
+) {
+    .reg .pred %p<6>;
+    .reg .u32  %r<24>;
+    .reg .s32  %s<14>;
+    .reg .u64  %rd<8>;
+    .reg .f32  %f<4>;
+
+    ld.param.u64 %rd0, [p_in];
+    ld.param.u64 %rd1, [p_out];
+    ld.param.u32 %r0,  [p_nviews];
+
+    mov.u32 %r1, %ctaid.x;      // b
+    mov.u32 %r2, %ctaid.y;      // v
+    mov.u32 %r3, %ctaid.z;      // tile (0..3)
+    mov.u32 %r4, %ntid.x;       // 256
+    mov.u32 %r5, %tid.x;
+    mad.lo.u32 %r6, %r3, %r4, %r5; // px (0..1023)
+
+    shr.u32 %r7, %r6, 5;        // y (0..31)
+    and.b32 %r8, %r6, 31;       // x (0..31)
+
+    // View decoding: shift_idx = v >> 1 (0..4), flip = v & 1
+    shr.u32 %r9,  %r2, 1;
+    and.b32 %r10, %r2, 1;
+
+    // dy: s==1 -> -2, s==2 -> +2, else 0
+    setp.eq.u32 %p0, %r9, 1;
+    setp.eq.u32 %p1, %r9, 2;
+    selp.s32 %s0, -2, 0, %p0;
+    selp.s32 %s0, 2, %s0, %p1;
+
+    // dx: s==3 -> -2, s==4 -> +2, else 0
+    setp.eq.u32 %p2, %r9, 3;
+    setp.eq.u32 %p3, %r9, 4;
+    selp.s32 %s1, -2, 0, %p2;
+    selp.s32 %s1, 2, %s1, %p3;
+
+    // x_use = flip ? (31 - x) : x
+    cvt.s32.u32 %s2, %r7;       // y
+    cvt.s32.u32 %s3, %r8;       // x
+    sub.s32 %s4, 31, %s3;
+    setp.ne.u32 %p4, %r10, 0;
+    selp.s32 %s3, %s4, %s3, %p4;
+
+    // sy = reflect(y + dy)
+    add.s32 %s5, %s2, %s0;
+    neg.s32 %s6, %s5;
+    setp.lt.s32 %p0, %s5, 0;
+    selp.s32 %s5, %s6, %s5, %p0;
+    sub.s32 %s7, 62, %s5;
+    setp.gt.s32 %p1, %s5, 31;
+    selp.s32 %s5, %s7, %s5, %p1;
+
+    // sx = reflect(x_use + dx)
+    add.s32 %s8, %s3, %s1;
+    neg.s32 %s9, %s8;
+    setp.lt.s32 %p2, %s8, 0;
+    selp.s32 %s8, %s9, %s8, %p2;
+    sub.s32 %s10, 62, %s8;
+    setp.gt.s32 %p3, %s8, 31;
+    selp.s32 %s8, %s10, %s8, %p3;
+
+    // Input byte offset: b * 3072 + (sy * 32 + sx) * 3
+    cvt.u32.s32 %r11, %s5;
+    cvt.u32.s32 %r12, %s8;
+    shl.b32 %r13, %r11, 5;
+    add.u32 %r13, %r13, %r12;
+    mul.lo.u32 %r13, %r13, 3;
+    mad.lo.u32 %r14, %r1, 3072, %r13;
+    cvt.u64.u32 %rd2, %r14;
+    add.u64 %rd2, %rd0, %rd2;
+
+    ld.global.nc.u8 %r15, [%rd2+0];
+    ld.global.nc.u8 %r16, [%rd2+1];
+    ld.global.nc.u8 %r17, [%rd2+2];
+
+    // Normalize R, G, B with exact IEEE-754 float32 constants
+    cvt.rn.f32.u32 %f0, %r15;
+    div.rn.f32 %f0, %f0, 0f437F0000;   // / 255.0
+    sub.rn.f32 %f0, %f0, 0f3EFB98C8;   // - 0.4914
+    div.rn.f32 %f0, %f0, 0f3E7CED91;   // / 0.2470
+
+    cvt.rn.f32.u32 %f1, %r16;
+    div.rn.f32 %f1, %f1, 0f437F0000;
+    sub.rn.f32 %f1, %f1, 0f3EF6E2EB;   // - 0.4822
+    div.rn.f32 %f1, %f1, 0f3E795810;   // / 0.2435
+
+    cvt.rn.f32.u32 %f2, %r17;
+    div.rn.f32 %f2, %f2, 0f437F0000;
+    sub.rn.f32 %f2, %f2, 0f3EE49BA6;   // - 0.4465
+    div.rn.f32 %f2, %f2, 0f3E85F06F;   // / 0.2616
+
+    // Output offset: ((b * nviews + v) * 3072 + px) * 4
+    mad.lo.u32 %r18, %r1, %r0, %r2;
+    mad.lo.u32 %r19, %r18, 3072, %r6;
+    mul.wide.u32 %rd3, %r19, 4;
+    add.u64 %rd3, %rd1, %rd3;
+
+    st.global.f32 [%rd3+0],    %f0;
+    st.global.f32 [%rd3+4096], %f1;
+    st.global.f32 [%rd3+8192], %f2;
+    ret;
+}
+
+// -----------------------------------------------------------------------------
+// Kernel 2: sparse_conv2d
+// Unified 4-view-ILP sparse Conv2D (3x3 s1/s2 and 1x1 s2) + bias + optional residual + optional ReLU.
+// Processes 4 views per thread to amortize CSR metadata/weight loads & index math 4x.
+// Grid: (C_out, tiles, ceil(V / 4)), Block: (256 for H>=16, 64 for H==8)
+// -----------------------------------------------------------------------------
+.visible .entry sparse_conv2d(
+    .param .u64 p_in,
+    .param .u64 p_res,
+    .param .u64 p_out,
+    .param .u64 p_row_ptr,
+    .param .u64 p_meta,
+    .param .u64 p_val,
+    .param .u64 p_bias,
+    .param .u32 p_V,
+    .param .u32 p_cin,
+    .param .u32 p_cout,
+    .param .u32 p_hin,
+    .param .u32 p_hout,
+    .param .u32 p_stride,
+    .param .u32 p_pad,
+    .param .u32 p_relu
+) {
+    .reg .pred %p<10>;
+    .reg .u32  %r<36>;
+    .reg .u64  %rd<28>;
+    .reg .f32  %f<16>;
+
+    ld.param.u64 %rd0, [p_in];
+    ld.param.u64 %rd1, [p_res];
+    ld.param.u64 %rd2, [p_out];
+    ld.param.u64 %rd3, [p_row_ptr];
+    ld.param.u64 %rd4, [p_meta];
+    ld.param.u64 %rd5, [p_val];
+    ld.param.u64 %rd6, [p_bias];
+
+    ld.param.u32 %r30, [p_V];
+    ld.param.u32 %r0,  [p_cin];
+    ld.param.u32 %r1,  [p_cout];
+    ld.param.u32 %r2,  [p_hin];
+    ld.param.u32 %r3,  [p_hout];
+    ld.param.u32 %r4,  [p_stride];
+    ld.param.u32 %r5,  [p_pad];
+    ld.param.u32 %r6,  [p_relu];
+
+    mov.u32 %r8,  %ctaid.x;     // co (varies fastest -> all co for same views stay hot in L2)
+    mov.u32 %r9,  %ctaid.y;     // tile
+    mov.u32 %r7,  %ctaid.z;     // v_blk
+    shl.b32 %r7,  %r7, 2;       // v0 = v_blk * 4
+    mov.u32 %r10, %ntid.x;
+    mov.u32 %r11, %tid.x;
+    mad.lo.u32 %r12, %r9, %r10, %r11; // px
+
+    // Decode (oy, ox) for power-of-2 H_out (32, 16, or 8)
+    bfind.u32 %r13, %r3;
+    sub.u32   %r14, %r3, 1;
+    shr.u32   %r15, %r12, %r13; // oy
+    and.b32   %r16, %r12, %r14; // ox
+
+    mul.lo.u32 %r17, %r15, %r4;
+    sub.u32    %r17, %r17, %r5; // oy_s
+    mul.lo.u32 %r18, %r16, %r4;
+    sub.u32    %r18, %r18, %r5; // ox_s
+
+    mul.lo.u32 %r19, %r2, %r2;  // in_hw
+    mul.lo.u32 %r20, %r3, %r3;  // out_hw
+
+    // Clamped view indices v0..v3 so loads stay in-bounds even when V % 4 != 0
+    sub.u32 %r31, %r30, 1;      // V - 1
+    add.u32 %r32, %r7, 1;
+    min.u32 %r32, %r32, %r31;
+    add.u32 %r33, %r7, 2;
+    min.u32 %r33, %r33, %r31;
+    add.u32 %r34, %r7, 3;
+    min.u32 %r34, %r34, %r31;
+
+    // Input bytes per view = C_in * in_hw * 4
+    mul.lo.u32 %r22, %r0, %r19;
+    shl.b32    %r22, %r22, 2;
+    mul.wide.u32 %rd19, %r7,  %r22; add.u64 %rd19, %rd0, %rd19;
+    mul.wide.u32 %rd20, %r32, %r22; add.u64 %rd20, %rd0, %rd20;
+    mul.wide.u32 %rd21, %r33, %r22; add.u64 %rd21, %rd0, %rd21;
+    mul.wide.u32 %rd22, %r34, %r22; add.u64 %rd22, %rd0, %rd22;
+
+    // Load bias[co] into 4 accumulators and CSR bounds [row_ptr[co], row_ptr[co+1])
+    mul.wide.u32 %rd8, %r8, 4;
+    add.u64 %rd9, %rd6, %rd8;
+    ld.global.nc.f32 %f0, [%rd9];
+    mov.f32 %f1, %f0;
+    mov.f32 %f2, %f0;
+    mov.f32 %f3, %f0;
+
+    add.u64 %rd10, %rd3, %rd8;
+    ld.global.nc.u32 %r23, [%rd10+0]; // k
+    ld.global.nc.u32 %r24, [%rd10+4]; // k_end
+
+    mul.wide.u32 %rd11, %r23, 4;
+    add.u64 %rd12, %rd4, %rd11; // meta_ptr
+    add.u64 %rd13, %rd5, %rd11; // val_ptr
+
+$L_conv_loop:
+    setp.ge.u32 %p0, %r23, %r24;
+    @%p0 bra $L_conv_done;
+
+    ld.global.nc.u32 %r25, [%rd12];
+    ld.global.nc.f32 %f4,  [%rd13];
+    add.u64 %rd12, %rd12, 4;
+    add.u64 %rd13, %rd13, 4;
+    add.u32 %r23, %r23, 1;
+
+    // Unpack meta = (ci << 4) | (ky << 2) | kx
+    shr.u32 %r26, %r25, 4;
+    bfe.u32 %r27, %r25, 2, 2;
+    and.b32 %r28, %r25, 3;
+
+    add.u32 %r27, %r17, %r27;   // iy
+    add.u32 %r28, %r18, %r28;   // ix
+
+    setp.lt.u32 %p1, %r27, %r2;
+    setp.lt.u32 %p2, %r28, %r2;
+    and.pred %p1, %p1, %p2;
+
+    mad.lo.u32 %r29, %r27, %r2, %r28;
+    mad.lo.u32 %r29, %r26, %r19, %r29;
+    mul.wide.u32 %rd14, %r29, 4;
+
+    add.u64 %rd23, %rd19, %rd14;
+    add.u64 %rd24, %rd20, %rd14;
+    add.u64 %rd25, %rd21, %rd14;
+    add.u64 %rd26, %rd22, %rd14;
+
+    @%p1 ld.global.nc.f32 %f5, [%rd23];
+    @%p1 ld.global.nc.f32 %f6, [%rd24];
+    @%p1 ld.global.nc.f32 %f7, [%rd25];
+    @%p1 ld.global.nc.f32 %f8, [%rd26];
+
+    @%p1 fma.rn.f32 %f0, %f5, %f4, %f0;
+    @%p1 fma.rn.f32 %f1, %f6, %f4, %f1;
+    @%p1 fma.rn.f32 %f2, %f7, %f4, %f2;
+    @%p1 fma.rn.f32 %f3, %f8, %f4, %f3;
+    bra $L_conv_loop;
+
+$L_conv_done:
+    mul.lo.u32   %r21, %r1, %r20;
+    mul.wide.u32 %rd7, %r21, 4;         // out_vstride_bytes
+
+    mad.lo.u32   %r35, %r7, %r1, %r8;
+    mul.wide.u32 %rd15, %r35, %r20;
+    cvt.u64.u32  %rd16, %r12;
+    add.u64      %rd15, %rd15, %rd16;
+    shl.b64      %rd15, %rd15, 2;
+
+    add.u32 %r32, %r7, 1;
+    add.u32 %r33, %r7, 2;
+    add.u32 %r34, %r7, 3;
+    setp.lt.u32 %p5, %r7,  %r30;
+    setp.lt.u32 %p6, %r32, %r30;
+    setp.lt.u32 %p7, %r33, %r30;
+    setp.lt.u32 %p8, %r34, %r30;
+
+    setp.ne.u64 %p3, %rd1, 0;
+    @!%p3 bra $L_no_res;
+    add.u64 %rd17, %rd1, %rd15;
+    @%p5 ld.global.f32 %f9,  [%rd17];
+    @%p5 add.rn.f32 %f0, %f0, %f9;
+    add.u64 %rd17, %rd17, %rd7;
+    @%p6 ld.global.f32 %f10, [%rd17];
+    @%p6 add.rn.f32 %f1, %f1, %f10;
+    add.u64 %rd17, %rd17, %rd7;
+    @%p7 ld.global.f32 %f11, [%rd17];
+    @%p7 add.rn.f32 %f2, %f2, %f11;
+    add.u64 %rd17, %rd17, %rd7;
+    @%p8 ld.global.f32 %f12, [%rd17];
+    @%p8 add.rn.f32 %f3, %f3, %f12;
+
+$L_no_res:
+    setp.ne.u32 %p4, %r6, 0;
+    max.f32 %f9,  %f0, 0f00000000; selp.f32 %f0, %f9,  %f0, %p4;
+    max.f32 %f10, %f1, 0f00000000; selp.f32 %f1, %f10, %f1, %p4;
+    max.f32 %f11, %f2, 0f00000000; selp.f32 %f2, %f11, %f2, %p4;
+    max.f32 %f12, %f3, 0f00000000; selp.f32 %f3, %f12, %f3, %p4;
+
+    add.u64 %rd18, %rd2, %rd15;
+    @%p5 st.global.f32 [%rd18], %f0;
+    add.u64 %rd18, %rd18, %rd7;
+    @%p6 st.global.f32 [%rd18], %f1;
+    add.u64 %rd18, %rd18, %rd7;
+    @%p7 st.global.f32 [%rd18], %f2;
+    add.u64 %rd18, %rd18, %rd7;
+    @%p8 st.global.f32 [%rd18], %f3;
+    ret;
+}
+
+// -----------------------------------------------------------------------------
+// Kernel 3: gap_fc_argmax
+// Fused Global Average Pool (8x8) + Sparse FC (160->10) + multi-view logit sum + argmax.
+// Grid: (B, 1, 1), Block: (160, 1, 1)
+// -----------------------------------------------------------------------------
+.visible .entry gap_fc_argmax(
+    .param .u64 p_in,
+    .param .u64 p_row_ptr,
+    .param .u64 p_meta,
+    .param .u64 p_val,
+    .param .u64 p_bias,
+    .param .u64 p_preds,
+    .param .u32 p_nviews
+) {
+    .shared .align 4 .f32 smem[160];
+    .reg .pred %p<5>;
+    .reg .u32  %r<16>;
+    .reg .u64  %rd<18>;
+    .reg .f32  %f<8>;
+
+    ld.param.u64 %rd0, [p_in];
+    ld.param.u64 %rd1, [p_row_ptr];
+    ld.param.u64 %rd2, [p_meta];
+    ld.param.u64 %rd3, [p_val];
+    ld.param.u64 %rd4, [p_bias];
+    ld.param.u64 %rd5, [p_preds];
+    ld.param.u32 %r0,  [p_nviews];
+
+    mov.u32 %r1, %ctaid.x;      // b
+    mov.u32 %r2, %tid.x;        // tid (0..159)
+    mov.u64 %rd6, smem;         // shared base address
+
+    mul.wide.u32 %rd7, %r2, 4;
+    add.u64 %rd8, %rd6, %rd7;   // &smem[tid]
+
+    mov.f32 %f0, 0f00000000;    // logit_acc (used by tid < 10)
+    mov.u32 %r3, 0;             // v = 0
+
+$L_view_loop:
+    // Global Average Pool for channel tid of view (b * nviews + v)
+    mad.lo.u32   %r4, %r1, %r0, %r3;
+    mad.lo.u32   %r5, %r4, 160, %r2;
+    mul.wide.u32 %rd9, %r5, 256; // 64 floats * 4 bytes
+    add.u64      %rd9, %rd0, %rd9;
+
+    mov.f32 %f1, 0f00000000;
+    mov.u32 %r6, 0;
+$L_gap_loop:
+    ld.global.f32 %f2, [%rd9];
+    add.rn.f32 %f1, %f1, %f2;
+    add.u64 %rd9, %rd9, 4;
+    add.u32 %r6, %r6, 1;
+    setp.lt.u32 %p0, %r6, 64;
+    @%p0 bra $L_gap_loop;
+
+    mul.rn.f32 %f1, %f1, 0f3C800000; // * (1.0 / 64.0)
+    st.shared.f32 [%rd8], %f1;
+    bar.sync 0;
+
+    // Sparse FC (160 -> 10) on threads 0..9
+    setp.lt.u32 %p1, %r2, 10;
+    @!%p1 bra $L_fc_skip;
+
+    add.u64 %rd10, %rd4, %rd7;
+    ld.global.nc.f32 %f3, [%rd10]; // bias[tid]
+
+    add.u64 %rd11, %rd1, %rd7;
+    ld.global.nc.u32 %r7, [%rd11+0]; // k
+    ld.global.nc.u32 %r8, [%rd11+4]; // k_end
+
+    mul.wide.u32 %rd12, %r7, 4;
+    add.u64 %rd13, %rd2, %rd12; // meta_ptr
+    add.u64 %rd14, %rd3, %rd12; // val_ptr
+
+$L_fc_loop:
+    setp.ge.u32 %p2, %r7, %r8;
+    @%p2 bra $L_fc_done;
+
+    ld.global.nc.u32 %r9, [%rd13];  // ci
+    ld.global.nc.f32 %f4, [%rd14];  // w
+    add.u64 %rd13, %rd13, 4;
+    add.u64 %rd14, %rd14, 4;
+    add.u32 %r7, %r7, 1;
+
+    mul.wide.u32 %rd15, %r9, 4;
+    add.u64 %rd15, %rd6, %rd15;
+    ld.shared.f32 %f5, [%rd15];
+    fma.rn.f32 %f3, %f5, %f4, %f3;
+    bra $L_fc_loop;
+
+$L_fc_done:
+    add.rn.f32 %f0, %f0, %f3;
+
+$L_fc_skip:
+    bar.sync 0;
+
+    add.u32 %r3, %r3, 1;
+    setp.lt.u32 %p3, %r3, %r0;
+    @%p3 bra $L_view_loop;
+
+    // Write 10 summed logits to smem[0..9] and compute argmax on thread 0
+    setp.lt.u32 %p1, %r2, 10;
+    @%p1 st.shared.f32 [%rd8], %f0;
+    bar.sync 0;
+
+    setp.ne.u32 %p1, %r2, 0;
+    @%p1 bra $L_exit;
+
+    ld.shared.f32 %f6, [%rd6];      // best_val = smem[0]
+    mov.u32 %r10, 0;                // best_idx = 0
+    mov.u32 %r11, 1;                // k = 1
+$L_arg_loop:
+    mul.wide.u32 %rd15, %r11, 4;
+    add.u64 %rd15, %rd6, %rd15;
+    ld.shared.f32 %f7, [%rd15];
+    setp.gt.f32 %p2, %f7, %f6;
+    selp.f32 %f6, %f7, %f6, %p2;
+    selp.u32 %r10, %r11, %r10, %p2;
+    add.u32 %r11, %r11, 1;
+    setp.lt.u32 %p2, %r11, 10;
+    @%p2 bra $L_arg_loop;
+
+    cvt.u64.u32 %rd16, %r1;
+    add.u64 %rd16, %rd5, %rd16;
+    st.global.u8 [%rd16], %r10;
+
+$L_exit:
+    ret;
+}
