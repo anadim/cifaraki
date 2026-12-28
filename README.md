@@ -51,7 +51,7 @@ To be fair, most of the ingredients here are standard—distillation, quantizati
 3. **Compression-aware training** (~45 min on 1× V100, 200 epochs): weights rounded during training to 11 levels (15 on spatial filters) with learned step sizes [7] and a size penalty [8]. Sensitive early layers kept ~3.0 bits/weight; the final layer dropped to **0.88 bits/weight**.
 4. **Scale polish & packing** (~10 min on 1× V100, 45 epochs): froze all integer weights, tuned only the continuous scales and offsets, and packed the stream with a 12-bit rANS coder [9] (`32,870 B` weights, **2.70 bits/weight**). Inference averages 10 fixed 1-pixel shifts and flips [10] (`93.87%` with a single crop).
 
-**For scale:** `34,537 B` is smaller than 12 raw CIFAR-10 images (`11.24 × 3,072 B`), smaller than the 60k raw labels (`60 kB`, no images), smaller than one second of a 320 kbps MP3 (`40 kB`), ~3× smaller than a single web font file, and 9.7× smaller than the PNG figure above. In bare-metal 16-bit C, it fits inside the 520 KiB RAM of an $0.80 Raspberry Pi Pico 2 with `0 / 10,000` test prediction changes vs 32-bit.
+**For scale:** `34,537 B` is smaller than 12 raw CIFAR-10 images (`11.24 × 3,072 B`), smaller than the 60k raw labels (`60 kB`, no images), smaller than one second of a 320 kbps MP3 (`40 kB`), ~3× smaller than a single web font file, and 12× smaller than the PNG figure above. In bare-metal 16-bit C, it fits inside the 520 KiB RAM of an $0.80 Raspberry Pi Pico 2 with `0 / 10,000` test prediction changes vs 32-bit.
 
 ## Verify / reproduce
 
