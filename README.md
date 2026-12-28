@@ -1,6 +1,6 @@
 # Cifaraki: human-level CIFAR-10 in 34.5 kB
 
-On **June 2, 2026**, this started with a weird prompt to Codex: build a mostly symbolic CIFAR-10 classifier with at most 5,000 trainable parameters and hit 80%. That got to 81.4%. The next day, I raised the bar to 94% (*"First aim for 94% test accuracy. This is important. This is the human baseline and we wanna reach it… do not touch CIFAR-10.1"*). By **June 6**, the brief became pure file size:
+On **June 2, 2026**, this started with a weird prompt to Codex: build a mostly symbolic CIFAR-10 classifier with at most 5,000 trainable parameters and hit 80%. That got to 81.4%. The next day, I raised the bar to 94% (*"First aim for 94% test accuracy. This is important. This is the human baseline and we wanna reach it… do not touch CIFAR-10.1"*). On **June 6**, I switched the goal to raw file size:
 
 > *"Build a self-contained CIFAR-10 classifier. It must reach at least 94% test accuracy. Among all artifacts that clear that bar, the ONLY thing optimized is SIZE: the gzipped byte count… Weird is good. The only bad idea is one you don't log. Do not stop till you reach below 100 kB."*
 
